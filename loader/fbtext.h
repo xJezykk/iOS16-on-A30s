@@ -1,4 +1,4 @@
-/* Commun aux programmes bare-metal du A40 : types, écran, police, texte, lecture big-endian. */
+/* Commun aux programmes bare-metal : types, écran, police, texte, lecture big-endian. */
 #pragma once
 
 typedef unsigned char u8;
@@ -7,14 +7,15 @@ typedef unsigned long u64;
 
 /* Écran laissé allumé par S-Boot (même dalle et adresse que l'A30 dans uniLoader). */
 #define FB_BASE   0xEC000000UL
-#define FB_W      1080
-#define FB_H      2340
+#define FB_W      720
+#define FB_H      1560
+#define FB_STRIDE 2880
 #define DECON_F_HW_SW_TRIG_CONTROL 0x14860070UL
 
-#define SCALE     5
+#define SCALE     3
 #define CELL_W    (6 * SCALE)
 #define CELL_H    (10 * SCALE)
-#define TOP       120
+#define TOP       60
 #define COLS      (FB_W / CELL_W)
 
 #define C_BG      0xFF101830u

@@ -1,5 +1,5 @@
 /*
- * Loader iOS 16 pour Galaxy A40 (fork ios-sweet) : démarré par S-Boot sur un Cortex-A53,
+ * Loader iOS 16 pour Galaxy A30s (fork ios-sweet) : démarré par S-Boot sur un Cortex-A53,
  * il copie le payload SWEETXNU (noyau xnu-8796 + ADT, tools mkpayload.py) ajouté par
  * pack.py --blob, prépare boot_args (révision 2, ligne de commande 608 octets), puis
  * démarre XNU sur le premier Cortex-A73 (MPIDR 0x000) par PSCI CPU_ON : les A53 n'ont
@@ -61,21 +61,49 @@ __asm__(
 	".balign 8\n"
 	"a73_start:\n"
 	"	msr	daifset, #0xf\n"
-	/* bande de couleur à l'écran dès la 1re instruction : y = 2000 (A53) / 2150 (A73) */
+	"	mrs	x9, CurrentEL\n"
+	"	cmp	x9, #8\n"
+	"	b.ne	9f\n"
+	"	mov	x9, #(1 << 31)\n"	/* HCR_EL2.RW : EL1 en AArch64 */
+	"	msr	hcr_el2, x9\n"
+	"	msr	cptr_el2, xzr\n"
+	"	mov	x9, #3\n"
+	"	msr	cnthctl_el2, x9\n"
+	"	msr	cntvoff_el2, xzr\n"
+	"	movz	x9, #0x0800\n"
+	"	movk	x9, #0x30d0, lsl #16\n"	/* SCTLR_EL1 RES1, MMU/caches coupés */
+	"	msr	sctlr_el1, x9\n"
+	"	adr	x9, 9f\n"
+	"	msr	elr_el2, x9\n"
+	"	mov	x9, #0x3c5\n"
+	"	msr	spsr_el2, x9\n"
+	"	isb\n"
+	"	eret\n"
+	"9:	mrs	x9, sctlr_el1\n"
+	"	bic	x9, x9, #(1 << 0)\n"		/* MMU off */
+	"	bic	x9, x9, #(1 << 2)\n"		/* D-cache off */
+	"	bic	x9, x9, #(1 << 12)\n"	/* I-cache off */
+	"	msr	sctlr_el1, x9\n"
+	"	dsb	sy\n"
+	"	tlbi	vmalle1\n"
+	"	ic	iallu\n"
+	"	dsb	sy\n"
+	"	isb\n"
+	/* bande de couleur à l'écran dès la 1re instruction : y = 1400 (A53) / 1470 (A73) */
 	"	mrs	x11, mpidr_el1\n"
 	"	ubfx	x11, x11, #8, #8\n"		/* Aff1 : 1 = A53, 0 = A73 */
 	"	movz	x9, #0xEC00, lsl #16\n"
-	"	movz	x12, #(4320 * 50 / 4)\n"	/* 50 lignes */
+	"	movz	x12, #(2880 * 50 / 4)\n"	/* 50 lignes */
 	"	cbz	x11, 2f\n"
 	"	movz	x13, #0x00FF, lsl #16\n"	/* A53 : vert 0x0000FF00? -> rouge/vert selon ordre */
 	"	movk	x13, #0xFF00\n"
-	"	movz	x10, #(2000 * 4320 / 0x10000), lsl #16\n"
-	"	movk	x10, #((2000 * 4320) & 0xffff)\n"
+	"	movz	x10, #(1400 * 2880 / 0x10000), lsl #16\n"
+	"	movk	x10, #((1400 * 2880) & 0xffff)\n"
 	"	b	3f\n"
 	"2:	movz	x13, #0xFFFF, lsl #16\n"	/* A73 : blanc */
 	"	movk	x13, #0xFFFF\n"
-	"	movz	x10, #(2150 * 4320 / 0x10000), lsl #16\n"
-	"	movk	x10, #((2150 * 4320) & 0xffff)\n"
+	"	movz	x10, #(1470 * 2880 / 0x10000), lsl #16\n"
+	"	movk	x10, #((1470 * 2880) & 0xffff)\n"
 	"3:	add	x9, x9, x10\n"
 	"4:	str	w13, [x9], #4\n"
 	"	subs	x12, x12, #1\n"
@@ -96,25 +124,6 @@ __asm__(
 	"7:	wfe\n"
 	"	b	7b\n"
 	"6:\n"
-	"	mrs	x9, CurrentEL\n"
-	"	cmp	x9, #8\n"
-	"	b.ne	1f\n"
-	"	mov	x9, #(1 << 31)\n"	/* HCR_EL2.RW : EL1 en AArch64 */
-	"	msr	hcr_el2, x9\n"
-	"	msr	cptr_el2, xzr\n"
-	"	mov	x9, #3\n"
-	"	msr	cnthctl_el2, x9\n"
-	"	msr	cntvoff_el2, xzr\n"
-	"	movz	x9, #0x0800\n"
-	"	movk	x9, #0x30d0, lsl #16\n"	/* SCTLR_EL1 RES1, MMU/caches coupés */
-	"	msr	sctlr_el1, x9\n"
-	"	adr	x9, 1f\n"
-	"	msr	elr_el2, x9\n"
-	"	mov	x9, #0x3c5\n"
-	"	msr	spsr_el2, x9\n"
-	"	isb\n"
-	"	eret\n"
-	"1:	ic	iallu\n"
 	"	dsb	sy\n"
 	"	isb\n"
 	"	adr	x9, a73_boot_args\n"
@@ -182,6 +191,40 @@ static void zero64(u64 dst, u64 n)
 	volatile u64 *d = (volatile u64 *)dst;
 	for (u64 i = 0; i < n / 8; i++)
 		d[i] = 0;
+}
+
+static void clean_disable(u64 target_start, u64 target_end)
+{
+	u64 start, end;
+	__asm__ volatile("adr %0, _head\n\tadr %1, _end"
+	    : "=r"(start), "=r"(end));
+	__asm__ volatile(
+	    "bic %0, %0, #63\n"
+	    "1: cmp %0, %1\n"
+	    "b.hs 2f\n"
+	    "dc civac, %0\n"
+	    "add %0, %0, #64\n"
+	    "b 1b\n"
+	    "2: bic %2, %2, #63\n"
+	    "3: cmp %2, %3\n"
+	    "b.hs 4f\n"
+	    "dc civac, %2\n"
+	    "add %2, %2, #64\n"
+	    "b 3b\n"
+	    "4: dsb sy\n"
+	    "mrs x16, sctlr_el1\n"
+	    "bic x16, x16, #(1 << 0)\n"
+	    "bic x16, x16, #(1 << 2)\n"
+	    "bic x16, x16, #(1 << 12)\n"
+	    "msr sctlr_el1, x16\n"
+	    "dsb sy\n"
+	    "tlbi vmalle1\n"
+	    "ic iallu\n"
+	    "dsb sy\n"
+	    "isb\n"
+	    : "+r"(start), "+r"(end), "+r"(target_start), "+r"(target_end)
+	    :
+	    : "x16", "cc", "memory");
 }
 
 static void kick(void)
@@ -256,7 +299,7 @@ __attribute__((used)) static void payload_main(const u8 *fdt, u64 base, u64 vect
 	(void)vectors_ok;
 	fill(0, FB_H, C_BG);
 	line = 0;
-	say("A40 IOS16 LOADER", C_OK);
+	say("A30S IOS16 LOADER", C_OK);
 
 	u64 blob_off = *(const u64 *)(base + 0x20), blob_size = *(const u64 *)(base + 0x28);
 	if (!blob_off || !blob_size)
@@ -296,7 +339,7 @@ __attribute__((used)) static void payload_main(const u8 *fdt, u64 base, u64 vect
 	ba->top_of_kernel_data = top;
 	ba->video.base = FB_BASE;
 	ba->video.display = 1;
-	ba->video.row_bytes = FB_W * 4;
+	ba->video.row_bytes = FB_STRIDE;
 	ba->video.width = FB_W;
 	ba->video.height = FB_H;
 	ba->video.depth = 32;
@@ -322,7 +365,6 @@ __attribute__((used)) static void payload_main(const u8 *fdt, u64 base, u64 vect
 	a73_boot_args = ba_pa;
 	a73_alive = 0;
 	say_hex("ENTREE XNU: ", a73_entry_pa, 9);
-	__asm__ volatile("dsb sy; ic iallu; dsb sy; isb" ::: "memory");
 
 	u64 v = smc(PSCI_VERSION, 0, 0, 0);
 	say_hex("PSCI: ", v, 8);
@@ -331,6 +373,12 @@ __attribute__((used)) static void payload_main(const u8 *fdt, u64 base, u64 vect
 	u64 a73_pc;
 	__asm__ volatile("adr %0, a73_start" : "=r"(a73_pc));
 	say_hex("A73 PC: ", a73_pc, 9);
+	/*
+	 * The A73 reads the loader/trampoline and every populated kernel handoff
+	 * page. Clean both ranges to PoC, then disable the A53's MMU and caches
+	 * without any intervening memory write.
+	 */
+	clean_disable(p->phys_base, top);
 	start_core("A53 TEMOIN ", 0x101, a73_pc, ba_pa, 0xA53, 0, 0, PMU + 0x2280);
 	start_core("A73 ", A73_MPIDR, a73_pc, ba_pa, 0xA73, 0x10900820, PMU + 0x2488, PMU + 0x2000);
 	if (a73_alive != 0xA73)

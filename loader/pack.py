@@ -4,7 +4,7 @@
 Usage : pack.py payload.o boot.img [--like boot-sauvegarde.img] [--blob noyau.macho]
 
 --like recopie adresses, nom de carte, cmdline et os_version d'un boot.img existant
-(ta sauvegarde TWRP de PixelExperience). Sans lui, valeurs du BoardConfig du A40.
+(ta sauvegarde TWRP). Sans lui, valeurs génériques, à ne pas utiliser sur un téléphone.
 --blob ajoute un fichier (le noyau pour le loader) après le code, aligné sur 16 Ko ;
 son offset et sa taille vont dans les champs 0x20 et 0x28 de l'en-tête Image.
 """

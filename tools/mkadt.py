@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Build the minimal Apple Device Tree for the A40 fork of the SWEET xnu.
+"""Build the minimal Apple Device Tree for the A30s fork of the SWEET xnu.
 
-Galaxy A40 (SM-A405FN, Exynos 7904): XNU runs on the two Cortex-A73 cores
+Galaxy A30s (SM-A307FN, Exynos 7904): XNU runs on the Cortex-A73 core
 (the A53s lack the 16K granule), GIC-400 (GICv2), eMMC on dw_mmc0,
-framebuffer left by S-Boot at 0xEC000000 (1080x2340, DECON SW trigger).
+framebuffer left by S-Boot at 0xEC000000 (720x1560, DECON SW trigger).
 --qemu: same kernel on QEMU virt (gic-version=2, virtio-mmio block device).
 
 Only what the early boot path actually reads (see NOTES.md); every MMIO
-address comes from the sweet live FDT. Usage:  mkadt.py OUT.adt [--dump] [--qemu] [--highmem]
+address comes from the sweet live FDT. Usage:  mkadt.py OUT.adt [--dump] [--qemu]
 """
 import hashlib, os, struct, sys
 
@@ -15,23 +15,18 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import adt  # noqa: E402
 
 # Kernel-managed RAM: above every Qualcomm XPU carve-out (see NOTES.md)
-PHYS_BASE = 0x880000000          # A40 upper DDR bank (S-Boot DT: 0x880000000 + 2 GiB)
+PHYS_BASE = 0x880000000          # User-confirmed A30s DDR bank: 0x880000000 + 2 GiB
 MEM_SIZE = 0x80000000
-# --highmem (phone only): the whole upper DDR bank. The live FDT memory node is
-# <0x80000000 2G>, <0x1_00000000 0xfcc00000>; every fixed reserved-memory
-# carve-out is in the low bank and the dynamic pools are limited below 4G.
-HIGH_PHYS_BASE = 0x100000000
-HIGH_MEM_SIZE = 0xfcc00000
 # /arm-io children are relative to this; it must not be 0 (serial_init bails)
 SOC_BASE = 0x01000000
 
 GICD, GICD_SIZE = 0x12301000, 0x1000
 GICR, GICR_SIZE = 0x12302000, 0x2000      # GICv2: CPU interface
-FB, FB_SIZE = 0xEC000000, 0xA00000
+FB, FB_SIZE = 0xEC000000, 0x1400000
 DECON_TRIG, DECON_TRIG_VAL = 0x14860070, 0x1281
 MMC, MMC_SIZE = 0x13500000, 0x2000
 SWEET_ECID = 0x4134300000000001  # 'A40' + 1, synthetic
-FB_W, FB_H, FB_STRIDE = 1080, 2340, 1080 * 4
+FB_W, FB_H, FB_STRIDE = 720, 1560, 2880
 # Internal UFS host (ufshc@1d84000 "ufs_mem"); QEMU virt has none
 UFS, UFS_SIZE = 0x01d84000, 0x3000
 TIMEBASE = 26000000
@@ -82,7 +77,7 @@ def node(name, props=(), children=()):
 CANVAS = (1125, 2436)
 
 
-def build(seed=None, qemu=False, highmem=False):
+def build(seed=None, qemu=False):
     """qemu=True: same tree, but with QEMU virt's GIC addresses and CNTFRQ (tools/qemu-sweet.py)."""
     phys_base, mem_size = (QEMU_PHYS_BASE, QEMU_MEM_SIZE) if qemu else (PHYS_BASE, MEM_SIZE)
     gicd, gicr, timebase = (QEMU_GICD, QEMU_GICR, QEMU_TIMEBASE) if qemu else (GICD, GICR, TIMEBASE)
@@ -97,8 +92,8 @@ def build(seed=None, qemu=False, highmem=False):
         ('dram-size', u64(mem_size)),
         ('random-seed', seed),
         ('debug-enabled', u32(1)),
-        ('firmware-version', cstr('a40-loader')),
-        ('system-firmware-version', cstr('a40-loader')),
+        ('firmware-version', cstr('a30s-loader')),
+        ('system-firmware-version', cstr('a30s-loader')),
         # iBoot's SHA-384 of the boot manifest; /sbin/mount -P 1 exits unless
         # it exists (bind mounts /private/preboot/<hex>/usr/standalone/firmware,
         # tolerating a missing directory). Fixed stand-in value.
@@ -106,10 +101,9 @@ def build(seed=None, qemu=False, highmem=False):
         # libimg4 (cryptexd) aborts "failed to get crypto algorithm" without
         # it; real A11+ device trees say sha2-384.
         ('crypto-hash-method', cstr('sha2-384')),
-        # MobileGestalt's screen class: display-scale (u32, default 0) comes
-        # from /chosen, the pixel size from IOMobileFramebuffer. Scale 0 makes
-        # SpringBoard's FBSDisplayMode "infxinf@0x" invalid. 1080x2400 @3x =
-        # 360x800 points (like iPhone X class devices).
+        # MobileGestalt's display-scale comes from /chosen; panel size comes
+        # from IOMobileFramebuffer. Scale 0 makes SpringBoard's FBSDisplayMode
+        # "infxinf@0x" invalid. The logical canvas is the D22AP 1125x2436 size.
         ('display-scale', u32(3)),
         # XNU derives IOPlatformUUID (gethostuuid) from these on arm; without
         # them CFPreferences cannot use kCFPreferencesCurrentHost (no ByHost
@@ -225,12 +219,11 @@ def build(seed=None, qemu=False, highmem=False):
     ])
 
     # bsd/dev/a40_keys.c: GPA1 bank of the ALIVE pinctrl (power 7, vol+ 5, vol- 6)
-    keys = [] if qemu else [node('a40-keys', [ph(), ('reg', u64(0x11CB0060, 0x20))]),
-                                 node('a40-touch', [ph(), ('reg', u64(0x13870000, 0x100))])]
+    keys = [] if qemu else [node('a40-keys', [ph(), ('reg', u64(0x11CB0060, 0x20))])]
 
     product_props = d22ap_product()
     if product_props and CANVAS != (1125, 2436):
-        # A40 --x2: render as a 2x X-class phone (828x1792, iPhone XR geometry):
+        # --x2: render as a 2x X-class phone (828x1792, iPhone XR geometry):
         # same 414x896 points and gestures, 2.3x fewer pixels for the CPU.
         over = {'artwork-scale-factor': u32(2), 'artwork-device-subtype': u32(1792)}
         product_props = [(k, over.get(k, v)) for k, v in product_props]
@@ -241,7 +234,7 @@ def build(seed=None, qemu=False, highmem=False):
     # (iPhone10,3). 'xiaomi,sweet' stays for SweetPlatformExpert matching.
     return node('device-tree', [
         ph(),
-        ('compatible', cstr('D22AP') + cstr('iPhone10,3') + cstr('xiaomi,sweet') + cstr('samsung,a40') + cstr('AppleARM')),
+        ('compatible', cstr('D22AP') + cstr('iPhone10,3') + cstr('xiaomi,sweet') + cstr('samsung,a30s') + cstr('AppleARM')),
         ('model', cstr('iPhone10,3')),
         ('target-type', cstr('D22')),
         ('target-sub-type', cstr('D22AP')),
@@ -254,7 +247,7 @@ def build(seed=None, qemu=False, highmem=False):
 if __name__ == '__main__':
     if '--x2' in sys.argv:
         CANVAS = (828, 1792)
-    root = build(qemu='--qemu' in sys.argv, highmem='--highmem' in sys.argv)
+    root = build(qemu='--qemu' in sys.argv)
     blob = adt.serialize(root)
     open(sys.argv[1], 'wb').write(blob)
     if '--dump' in sys.argv:

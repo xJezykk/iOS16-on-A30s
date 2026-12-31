@@ -1,12 +1,18 @@
 # iOS16 on A40
 
+> **A30s port in progress:** this worktree adapts the A40 baseline for the
+> Galaxy A30s SM-A307FN. No A30s first boot is verified. The A40 prebuilt
+> images and install steps below are historical and must not be used on the
+> A30s. See [the A30s first-boot guide](docs/a30s-first-boot.md) and
+> [A30s hardware notes](docs/hardware.md).
+
 iOS 16.7.16 (iPhone X userland, build 20H392) booting natively on the **Samsung Galaxy A40 (SM-A405FN, Exynos 7904)**: kernel, launchd, SpringBoard, lock screen, touch, buttons, both Cortex-A73 cores.
 
 It is a port of [dipa-studio/ios-sweet](https://github.com/dipa-studio/ios-sweet) (iOS 16 on the Redmi Note 10 Pro) to the A40's Exynos SoC. Rendering is done on the CPU (there is no GPU driver), so it is **slow**: it is a proof of concept, not a daily driver.
 
 > 🇫🇷 Résumé : iOS 16 démarre sur le Galaxy A40 (écran de verrouillage, tactile, boutons, 2 cœurs A73). Rendu CPU, donc lent. Le guide ci-dessous explique comment le reproduire sans IA. **L'installation efface les données Android** (sauvegarde-les d'abord).
 
-## What works / what doesn't
+## A40 baseline only (not verified on A30s)
 
 | Works | Doesn't (yet) |
 | --- | --- |
@@ -25,7 +31,7 @@ CPU clock: S-Boot leaves the A73s at 1352 MHz. Raising it needs the ACPM voltage
 * Going back to Android = flash your `boot` backup and restore/format data in TWRP.
 * You need a **Mac** (macOS 13+, Xcode command line tools, Python 3) to build the iOS root image (it uses `hdiutil` / `newfs_hfs`). The root image contains Apple software, so **it is not distributed here**: you build it from Apple's IPSW yourself.
 
-## Quick install (prebuilt boot image)
+## Quick install (A40 only; legacy, not for A30s)
 
 1. **Build the iOS root image** (≈ 30 min, needs ≈ 40 GB free):
    ```bash
@@ -60,7 +66,7 @@ CPU clock: S-Boot leaves the A73s at 1352 MHz. Raising it needs the ACPM voltage
 
 Then in Settings > Accessibility enable **Reduce Transparency** and **Reduce Motion**: it helps a lot without a GPU.
 
-## Build everything
+## Build everything (A40 baseline; see the A30s guide above for this branch)
 
 ### 1. Kernel (xnu-8796 + ios-sweet + A40)
 
@@ -89,12 +95,15 @@ For the fixer boot add `launchdsuffix=a40fix` to the command line (and `cpus=1` 
 
 `tools/qemu-a40.py` boots the same kernel on `qemu-system-aarch64 -M virt,gic-version=2 -cpu cortex-a76` with the same memory map (RAM at 0x880000000, framebuffer at 0xEC000000) and a virtio disk instead of the eMMC (`mkadt.py --qemu`, `mkdisk.py` wraps the root in a GPT with a `userdata` partition). `tools/qrun.sh` dumps the kernel log ring from guest memory. A full boot to the lock screen takes ≈ 40 min under TCG.
 
-## Debugging on the phone
+## Debugging on the A40 baseline
 
 * Kernel panics are drawn on screen.
 * The kernel keeps its console in the **last 4 MiB of userdata**; from TWRP:
   ```bash
-  S=$(adb shell cat /sys/block/mmcblk0/mmcblk0p32/size); adb shell "dd if=/dev/block/mmcblk0p32 bs=4096 skip=$((S/8-1025)) count=1025" > log.bin
+  U=$(adb shell readlink -f /dev/block/by-name/userdata | tr -d '\r')
+  N=$(basename "$U")
+  S=$(adb shell "cat /sys/class/block/$N/size")
+  adb shell "dd if=$U bs=4096 skip=$((S/8-1025)) count=1025" > log.bin
   python3 tools/sweet-log.py log.bin > log.txt
   ```
 * Editing files of the iOS root from the Mac: `tools/pull-phone.py phone.img` (copy, verified), attach it with `hdiutil attach -imagekey diskimage-class=CRawDiskImage -nomount`, `mount -t hfs -o noowners`, edit, unmount, then `tools/push-sync.py phone.img` writes back only the changed MiBs.

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Compile un programme bare-metal (payload.c par défaut) et produit boot.img pour le Galaxy A40.
+# Compile un programme bare-metal (payload.c par défaut) et produit boot.img pour le Galaxy A30s.
 # Usage : [PROG=loader] [BLOB=noyau.macho] [RAMDISK=disque.img] build.sh [boot-sauvegarde.img]
 #   boot-sauvegarde.img : sauvegarde de la partition boot (recommandé, adresses et os_version)
 #   PROG=loader sans BLOB : embarque le faux noyau de test (testkernel.c)
@@ -27,6 +27,9 @@ sed -E -e 's/^[[:space:]]*\.section[[:space:]]+\.(rodata|data|bss)[^,]*(,.*)?$/	
 	-e 's/^[[:space:]]*\.(data|bss)[[:space:]]*$/	.text/' \
 	-e '/^[[:space:]]*\.local[[:space:]]/d' \
 	-e 's/^[[:space:]]*\.comm[[:space:]]+([^,]+),([0-9]+),([0-9]+)$/	.text\n	.balign \3\n\1:\n	.zero \2/' out/$PROG.s > out/$PROG-flat.s
+if [ "$PROG" = loader16 ]; then
+	printf '\n.text\n_end:\n' >> out/$PROG-flat.s
+fi
 clang -target aarch64-none-elf -c out/$PROG-flat.s -o out/$PROG.o
 
 python3 pack.py out/$PROG.o out/boot.img ${1:+--like "$1"} ${BLOB:+--blob "$BLOB"} ${RAMDISK:+--ramdisk "$RAMDISK"}

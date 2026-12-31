@@ -1,0 +1,195 @@
+name: A30s XNU kernel
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "kernel/**"
+      - "loader/**"
+      - "fixer/a40fix.c"
+      - "tools/**"
+      - ".github/workflows/xnu-a30s.yml"
+  push:
+    branches: ["**"]
+    paths:
+      - "kernel/**"
+      - "loader/**"
+      - "fixer/a40fix.c"
+      - "tools/**"
+      - ".github/workflows/xnu-a30s.yml"
+
+concurrency:
+  group: xnu-a30s-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DXB_REPO: https://github.com/blacktop/darwin-xnu-build
+  DXB_SHA: 663906528d1cd5ea8fde7de6f16de73db9511549
+  SWEET_REPO: https://github.com/dipa-studio/ios-sweet
+  SWEET_SHA: 45263bee51df4a0f55cdf9c649af886399488ddb
+  XNU_VERSION: xnu-8796.141.3
+  XNU_COMMIT: 1b191cb58250d0705d8a51287127505aa4bc0789
+  KERNEL_CONFIG: DEVELOPMENT
+  ARCH_CONFIG: ARM64
+  MACHINE_CONFIG: SWEET
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test A30s ADT values
+        run: python3 -m unittest discover -s tools/tests -p test_mkadt_a30s.py -v
+
+      - name: Prepare pinned XNU build and patch series
+        run: |
+          set -euo pipefail
+          git init -q dxb
+          git -C dxb fetch -q --depth 1 "$DXB_REPO" "$DXB_SHA"
+          git -C dxb checkout -q FETCH_HEAD
+          git init -q sweet
+          git -C sweet fetch -q --depth 1 "$SWEET_REPO" "$SWEET_SHA"
+          git -C sweet checkout -q FETCH_HEAD
+
+          python3 - <<'PY'
+          import re
+          import shutil
+          from pathlib import Path
+
+          source = Path("sweet/xnu/patches")
+          target = Path("dxb/patches")
+          series = {}
+          for path in sorted(source.iterdir()):
+              match = re.match(r"^([0-9]{4})-", path.name)
+              if path.is_file() and match and path.suffix in {".patch", ".sh"}:
+                  number = int(match.group(1))
+                  if 1 <= number <= 81:
+                      series.setdefault(number, []).append(path)
+          missing = sorted(set(range(1, 82)) - set(series))
+          if missing:
+              raise SystemExit(f"ios-sweet 0001-0081 series incomplete: {missing}")
+          for number in range(1, 82):
+              for path in series[number]:
+                  shutil.copy2(path, target / path.name)
+
+          local = (
+              ("kernel/0000-xcode-iig-kernelContent.patch", "0082-xcode16-iig-kernelContent.patch"),
+              ("kernel/0001-a40-port.patch", "0083-a40-port.patch"),
+          )
+          for source_name, target_name in local:
+              shutil.copy2(source_name, target / target_name)
+          print("Prepared ios-sweet 0001-0081, then Xcode and A40 port patches.")
+          PY
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("dxb/build.sh")
+          content = path.read_text()
+          old = '''XNU_VERSION=$(curl -s $RELEASE_URL | jq -r '.projects[] | select(.project=="xnu") | .tag')'''
+          new = '''XNU_VERSION="${XNU_VERSION:-$(curl -s $RELEASE_URL | jq -r '.projects[] | select(.project=="xnu") | .tag')}"'''
+          if content.count(old) != 1:
+              raise SystemExit("pinned build.sh XNU version assignment changed")
+          path.write_text(content.replace(old, new))
+
+          old = 'ARCHS="x86_64 arm64e" VALID_ARCHS="x86_64 arm64e"'
+          new = 'ARCHS="arm64" VALID_ARCHS="arm64" OTHER_CFLAGS="-I${WORK_DIR}/xnu/EXTERNAL_HEADERS -I${WORK_DIR}/xnu/bsd -ffreestanding -mcpu=cortex-a73+crypto"'
+          if content.count(old) != 1:
+              raise SystemExit("pinned build.sh libfirehose target changed")
+          path.write_text(path.read_text().replace(old, new))
+          PY
+
+      - name: Install build tools and select Xcode
+        run: |
+          set -euo pipefail
+          brew install jq gum bash cmake ninja llvm lld
+          printf '#!/bin/sh\nexit 0\n' | sudo tee /usr/local/bin/xcodes >/dev/null
+          sudo chmod +x /usr/local/bin/xcodes
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | head -1)
+          echo "DEVELOPER_DIR=$XC/Contents/Developer" >> "$GITHUB_ENV"
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+          xcrun --find iig
+
+      - name: Build XNU DEVELOPMENT.SWEET
+        working-directory: dxb
+        run: |
+          set -euo pipefail
+          test ! -e build/xnu.obj/kernel.development.sweet
+          bash build.sh 2>&1 | tee ../xnu-build.log
+
+      - name: Verify pinned target and inspect kernel with llvm-objdump
+        run: |
+          set -euo pipefail
+          test "$(git -C dxb/xnu describe --tags --exact-match)" = "$XNU_VERSION"
+          test "$(git -C dxb/xnu rev-parse HEAD)" = "$XNU_COMMIT"
+          test -s dxb/fakeroot/System/Library/Kernels/kernel.development.sweet
+          grep -F 'MACHINE_FLAGS_ARM64_SWEET = -DARM64_BOARD_CONFIG_SWEET                -march=armv8-a+crypto -mcpu=cortex-a73' dxb/xnu/makedefs/MakeInc.def
+
+          export PATH="$(brew --prefix llvm)/bin:$PATH"
+          llvm-objdump -d --mattr=+lse dxb/fakeroot/System/Library/Kernels/kernel.development.sweet > kernel.disasm
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          lse = re.compile(r"^(?:ldadd|ldclr|ldeor|ldset|ldsmax|ldsmin|ldumax|ldumin|stadd|stclr|steor|stset|stsmax|stsmin|stumax|stumin|cas|casp|swp)(?:b|h)?(?:a|l|al)?$", re.I)
+          found = []
+          decoded = 0
+          for line in Path("kernel.disasm").read_text().splitlines():
+              match = re.match(r"^\s*[0-9a-f]+:\s+(?:[0-9a-f]{2,8}\s+)*([A-Za-z][A-Za-z0-9.]*)\b", line)
+              if match:
+                  decoded += 1
+                  if lse.fullmatch(match.group(1)):
+                      found.append(line.strip())
+          if not decoded:
+              raise SystemExit("llvm-objdump produced no parseable ARM64 instructions")
+          if found:
+              raise SystemExit("kernel contains LSE instructions:\n" + "\n".join(found[:30]))
+          print(f"llvm-objdump checked {decoded} instruction lines; no LSE atomics found")
+          PY
+
+      - name: Build A40 first-boot fixer from source
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 \
+            -ffreestanding -fno-builtin -fno-stack-protector -fno-common \
+            -nostdlib -Wl,-e,start -Wl,-no_pie \
+            -o out/launchd.a40fix fixer/a40fix.c
+          test -s out/launchd.a40fix
+          xcrun nm -nm out/launchd.a40fix | grep -E '[[:space:]]start$'
+
+      - name: Collect kernel and fixer artifacts
+        run: |
+          set -euo pipefail
+          cp dxb/fakeroot/System/Library/Kernels/kernel.development.sweet out/
+          shasum -a 256 out/kernel.development.sweet out/launchd.a40fix > out/SHA256SUMS
+          cat > out/BUILD-PROVENANCE.txt <<EOF
+          repository_commit=${GITHUB_SHA}
+          darwin_xnu_build_commit=${DXB_SHA}
+          ios_sweet_commit=${SWEET_SHA}
+          xnu_tag=${XNU_VERSION}
+          xnu_commit=${XNU_COMMIT}
+          kernel_config=${KERNEL_CONFIG}
+          arch_config=${ARCH_CONFIG}
+          machine_config=${MACHINE_CONFIG}
+          applied_ios_sweet_patches=0001-0081
+          applied_local_patches=0000-xcode-iig-kernelContent,0001-a40-port
+          compiler_target=cortex-a73+crypto
+          EOF
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: a30s-kernel-${{ github.sha }}
+          path: out/
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a30s-kernel-build-log-${{ github.sha }}
+          path: xnu-build.log
+          if-no-files-found: warn

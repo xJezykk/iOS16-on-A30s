@@ -1382,20 +1382,19 @@ index a62416c..d8a7f5a 100644
  };
  
  OSDefineMetaClassAndStructors(AppleCLCD, IOMobileFramebuffer);
-@@ -174,8 +179,26 @@ AppleCLCD::start(IOService *provider)
+@@ -174,8 +179,25 @@ AppleCLCD::start(IOService *provider)
  		fLogicalW = SWEET_FB_LOGICAL_W;
  		fLogicalH = SWEET_FB_LOGICAL_H;
  	}
 -	fOffX = (int32_t)(fLogicalW - fWidth) / 2;
 -	fOffY = (int32_t)(fLogicalH - fHeight) / 2;
-+	/* A40: sweetfb_lw/sweetfb_lh present a smaller display (e.g. 828x1792 @2x)
-+	 * that is scaled (nearest) to the whole panel: fewer pixels to render on the CPU. */
++	/* sweetfb_lw/sweetfb_lh select the logical render size, scaled to the whole panel. */
 +	uint32_t lw = 0, lh = 0;
 +	PE_parse_boot_argn("sweetfb_lw", &lw, sizeof(lw));
 +	PE_parse_boot_argn("sweetfb_lh", &lh, sizeof(lh));
 +	fScaled = false;
 +	fXMap = NULL;
-+	if (lw >= 320 && lh >= 480 && lw <= fWidth && lh <= fHeight) {
++	if (lw >= 320 && lh >= 480) {
 +		fXMap = (uint16_t *)IOMalloc(fWidth * sizeof(uint16_t));
 +		if (fXMap != NULL) {
 +			for (uint32_t x = 0; x < fWidth; x++) {
@@ -1499,7 +1498,7 @@ index a62416c..d8a7f5a 100644
  		break;
  	case kSweetFBGetDotPitch:
 -		out[0] = SWEET_FB_DOT_PITCH;
-+		out[0] = fFB->fScaled ? 326 : SWEET_FB_DOT_PITCH;   /* 828x1792 @2x: iPhone XR density */
++		out[0] = fFB->fScaled ? 1125 : SWEET_FB_DOT_PITCH;
  		outCount = 1;
  		break;
  	case kSweetFBNotifications:
@@ -1534,7 +1533,8 @@ index 27bc49d..83381a0 100644
 @@ -459,7 +468,7 @@ SweetHIDTouch::touch(int finger, bool down, int x, int y)
  		return;
  	}
- 	x = x < 0 ? 0 : (x > 1079 ? 1079 : x);
+-	x = x < 0 ? 0 : (x > 1079 ? 1079 : x);
++	x = x < 0 ? 0 : (x > SWEET_FB_W - 1 ? SWEET_FB_W - 1 : x);
 -	y = y < 0 ? 0 : (y > 2399 ? 2399 : y);
 +	y = y < 0 ? 0 : (y > SWEET_FB_H - 1 ? SWEET_FB_H - 1 : y);
  
@@ -1543,7 +1543,8 @@ index 27bc49d..83381a0 100644
 @@ -473,7 +482,7 @@ SweetHIDTouch::touch(int finger, bool down, int x, int y)
  	}
  	if (!was && down) {
- 		fEdge[finger] = x < SWEET_TOUCH_EDGE_PX || x > 1079 - SWEET_TOUCH_EDGE_PX ||
+-		fEdge[finger] = x < SWEET_TOUCH_EDGE_PX || x > 1079 - SWEET_TOUCH_EDGE_PX ||
++		fEdge[finger] = x < SWEET_TOUCH_EDGE_PX || x > SWEET_FB_W - 1 - SWEET_TOUCH_EDGE_PX ||
 -		    y < SWEET_TOUCH_EDGE_PX || y > 2399 - SWEET_TOUCH_EDGE_PX;
 +		    y < SWEET_TOUCH_EDGE_PX || y > SWEET_FB_H - 1 - SWEET_TOUCH_EDGE_PX;
  	}
@@ -1702,8 +1703,8 @@ index 023086f..f51cc75 100644
  	.globl EXT(sweet_secondary_entry)
  LEXT(sweet_secondary_entry)
  	msr		DAIFSet, #0xf
-+	/* A40 diag: white band (rows 2200-2219) as the very first sign of life, MMU off */
-+	MOV64	x1, (SWEET_FB_PHYS + 2200 * SWEET_FB_STRIDE)
++	/* White band (rows 1450-1469) as the very first sign of life, MMU off */
++	MOV64	x1, (SWEET_FB_PHYS + 1450 * SWEET_FB_STRIDE)
 +	MOV64	x2, (20 * SWEET_FB_STRIDE / 4)
 +	mov		w3, #-1
 +1:	str		w3, [x1], #4
@@ -1722,10 +1723,11 @@ index 023086f..f51cc75 100644
  #if defined(SWEET)
  	/* Stage 0: white 64x32 band, no stack or page tables needed. */
 -	MOV64	x0, (0x9c000000 + 2368 * 4320)
-+	MOV64	x0, (SWEET_FB_PHYS + 2300 * SWEET_FB_STRIDE)
++	MOV64	x0, (SWEET_FB_PHYS + 1510 * SWEET_FB_STRIDE)
  	mov		w1, #-1
  	mov		x2, #32
- 	mov		x4, #4320
+-	mov		x4, #4320
++	mov		x4, #SWEET_FB_STRIDE
 @@ -530,6 +542,10 @@ Lsweet_mark_pixel:
  	subs	x2, x2, #1
  	b.ne	Lsweet_mark_row
@@ -2055,9 +2057,9 @@ index b99c2f4..b834ce7 100644
 + * QEMU (tools/qemu-a40.py) keeps the same addresses as plain RAM / ignored MMIO.
 + */
 +#define SWEET_FB_PHYS             0xEC000000ULL
-+#define SWEET_FB_W                1080
-+#define SWEET_FB_H                2340
-+#define SWEET_FB_STRIDE           4320
++#define SWEET_FB_W                720
++#define SWEET_FB_H                1560
++#define SWEET_FB_STRIDE           2880
 +#define SWEET_DECON_PHYS          0x14000000ULL   /* 32 MB block holding DECON (0x14860000) */
 +#define SWEET_DECON_TRIG_OFF      0x860070
 +#define SWEET_DECON_TRIG_VAL      0x1281
