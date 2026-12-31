@@ -109,7 +109,9 @@ touch are not yet verified on the A30s.
 
 ## Remaining work
 
-- Run this branch's kernel/fixer workflow and inspect its result and artifacts.
+- The workflow for commit `6b821a72c67208af4db4ee3966eaa8f308b9c8a1` is
+  pending: [A30s XNU kernel CI](https://github.com/xJezykk/iOS16-on-A30s/actions/runs/52902106753).
+  Check its result and download the artifacts when it completes.
 - Extract `d22ap.adt` from the local IPSW, download the CI artifacts, build both
   boot images with the supplied boot backup, and record their SHA-256 hashes.
 - Prepare and verify a disposable HFSX root-image copy for the A40 fixer. The
