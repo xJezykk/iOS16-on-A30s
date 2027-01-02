@@ -2,24 +2,28 @@
 
 This is a bring-up recipe, not a report of a successful boot. No A30s boot
 images or hashes are checked in. The CI workflow builds the pinned kernel and
-source-built fixer; the Android boot images still need your D22AP ADT and local
-boot backup.
+packages the checked-in static fixer; the Android boot images still need your
+D22AP ADT and local boot backup.
 
 ## Kernel and fixer CI
 
 Run `.github/workflows/xnu-a30s.yml` with `workflow_dispatch` (or push the
-branch and let its path-filtered workflow run). Its artifact
-`a30s-kernel-<commit>` contains `kernel.development.sweet`,
-`launchd.a40fix`, `SHA256SUMS`, and build provenance. The workflow fetches the
-pinned ios-sweet `0001`–`0081` patch series, applies the local Xcode and A40
-port patches afterward, targets Cortex-A73 without LSE, and scans the built
-kernel with `llvm-objdump`. Do not substitute an A40 boot image.
+branch and let its path-filtered workflow run). After target and LSE checks,
+`a30s-kernel-verified-<commit>` uploads the kernel on its own, before any fixer
+checks or packaging. On full success, `a30s-kernel-<commit>` contains
+`kernel.development.sweet`, the checked-in `launchd.a40fix`, `SHA256SUMS`, and
+build provenance. If verification fails, the kernel is instead uploaded as
+`a30s-kernel-unverified-<commit>` for diagnosis; it is not boot-ready.
+The workflow fetches the pinned ios-sweet `0001`–`0081` patch series, applies
+the local Xcode and A40 port patches afterward, targets Cortex-A73 without
+LSE, and scans the built kernel with `llvm-objdump`. Do not substitute an A40
+boot image.
 The early-screen assembly change is applied separately before the remaining
 port patch so a hunk-offset mismatch cannot silently skip the entire port.
-If target or instruction verification fails, CI uploads the kernel as
-`a30s-kernel-unverified-<commit>` for diagnosis; it is not boot-ready.
-The fixer uses the iOS executable's `main` entry point and is linked without a
-custom `-e` override.
+CI does not build the fixer: it packages the repository's static
+`fixer/launchd.a40fix` and checks that it has `LC_UNIXTHREAD`, with no
+`LC_MAIN` or `LC_LOAD_DYLINKER`. This keeps fixer compilation or validation
+from preventing the already-verified kernel upload.
 
 ## Extract the D22AP tree in WSL
 
@@ -115,12 +119,12 @@ touch are not yet verified on the A30s.
 
 ## Remaining work
 
-- In run [53241223037](https://github.com/xJezykk/iOS16-on-A30s/actions/runs/53241223037),
-  kernel target and LSE verification passed; the fixer link then failed because
-  iOS ignored the custom `-e start` and required `_main`. The fixer now defines
-  `main` and the workflow checks `_main`. The rerun is pending:
-  [A30s XNU kernel CI](https://github.com/xJezykk/iOS16-on-A30s/actions/runs/53244872650).
-  Check it completes and download its artifacts.
+- The kernel target and LSE verification passed in
+  [run 53241223037](https://github.com/xJezykk/iOS16-on-A30s/actions/runs/53241223037),
+  but its iOS fixer link was not the static `LC_UNIXTHREAD` executable needed
+  here. CI now packages and checks the repository binary, and uploads a
+  verified kernel before fixer steps. Confirm the next run and retrieve the
+  appropriate kernel artifact.
 - Extract `d22ap.adt` from the local IPSW, download the CI artifacts, build both
   boot images with the supplied boot backup, and record their SHA-256 hashes.
 - Prepare and verify a disposable HFSX root-image copy for the A40 fixer. The

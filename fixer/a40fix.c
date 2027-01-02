@@ -38,7 +38,8 @@ static void outn(s64 v)
 
 static char buf[1 << 20];
 
-int main(void)
+void start(void) __asm__("start");
+void start(void)
 {
 	s64 c = sys(SYS_open, (u64)"/dev/console", 2, 0);
 	if (c >= 0) con = (int)c;

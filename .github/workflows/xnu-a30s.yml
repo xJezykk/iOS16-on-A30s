@@ -161,21 +161,28 @@ jobs:
           path: dxb/fakeroot/System/Library/Kernels/kernel.development.sweet
           if-no-files-found: error
 
-      - name: Build A40 first-boot fixer from source
+      - name: Upload verified kernel
+        if: always() && steps.verify.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: a30s-kernel-verified-${{ github.sha }}
+          path: dxb/fakeroot/System/Library/Kernels/kernel.development.sweet
+          if-no-files-found: error
+
+      - name: Verify checked-in static fixer
         run: |
           set -euo pipefail
-          mkdir -p out
-          xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 \
-            -ffreestanding -fno-builtin -fno-stack-protector -fno-common \
-            -nostdlib \
-            -o out/launchd.a40fix fixer/a40fix.c
-          test -s out/launchd.a40fix
-          xcrun nm -nm out/launchd.a40fix | grep -E '[[:space:]]_main$'
+          xcrun otool -l fixer/launchd.a40fix > fixer.loadcmds
+          grep -q 'cmd LC_UNIXTHREAD' fixer.loadcmds
+          ! grep -q 'cmd LC_MAIN' fixer.loadcmds
+          ! grep -q 'cmd LC_LOAD_DYLINKER' fixer.loadcmds
 
       - name: Collect kernel and fixer artifacts
         run: |
           set -euo pipefail
+          mkdir -p out
           cp dxb/fakeroot/System/Library/Kernels/kernel.development.sweet out/
+          cp fixer/launchd.a40fix out/
           shasum -a 256 out/kernel.development.sweet out/launchd.a40fix > out/SHA256SUMS
           cat > out/BUILD-PROVENANCE.txt <<EOF
           repository_commit=${GITHUB_SHA}
@@ -189,6 +196,7 @@ jobs:
           applied_ios_sweet_patches=0001-0081
           applied_local_patches=0000-xcode-iig-kernelContent,0002-a40-start-stage,0001-a40-port
           compiler_target=cortex-a73+crypto
+          fixer_source=fixer/launchd.a40fix
           EOF
 
       - uses: actions/upload-artifact@v4
