@@ -118,8 +118,9 @@ touch are not yet verified on the A30s.
 - In run [53241223037](https://github.com/xJezykk/iOS16-on-A30s/actions/runs/53241223037),
   kernel target and LSE verification passed; the fixer link then failed because
   iOS ignored the custom `-e start` and required `_main`. The fixer now defines
-  `main` and the workflow checks `_main`; confirm the next CI run completes and
-  download its artifacts.
+  `main` and the workflow checks `_main`. The rerun is pending:
+  [A30s XNU kernel CI](https://github.com/xJezykk/iOS16-on-A30s/actions/runs/53244872650).
+  Check it completes and download its artifacts.
 - Extract `d22ap.adt` from the local IPSW, download the CI artifacts, build both
   boot images with the supplied boot backup, and record their SHA-256 hashes.
 - Prepare and verify a disposable HFSX root-image copy for the A40 fixer. The
