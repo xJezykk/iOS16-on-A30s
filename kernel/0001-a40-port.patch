@@ -1718,16 +1718,6 @@ index 023086f..f51cc75 100644
  	mrs		x1, CurrentEL
  	cmp		x1, #0x4
  	b.eq	Lsweet_secondary_el1
-@@ -515,7 +527,7 @@ LEXT(start_first_cpu)
- 
- #if defined(SWEET)
- 	/* Stage 0: white 64x32 band, no stack or page tables needed. */
--	MOV64	x0, (0x9c000000 + 2368 * 4320)
-+	MOV64	x0, (SWEET_FB_PHYS + 1510 * SWEET_FB_STRIDE)
- 	mov		w1, #-1
- 	mov		x2, #32
--	mov		x4, #4320
-+	mov		x4, #SWEET_FB_STRIDE
 @@ -530,6 +542,10 @@ Lsweet_mark_pixel:
  	subs	x2, x2, #1
  	b.ne	Lsweet_mark_row

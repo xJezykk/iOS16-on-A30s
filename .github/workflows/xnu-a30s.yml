@@ -77,7 +77,8 @@ jobs:
 
           local = (
               ("kernel/0000-xcode-iig-kernelContent.patch", "0082-xcode16-iig-kernelContent.patch"),
-              ("kernel/0001-a40-port.patch", "0083-a40-port.patch"),
+              ("kernel/0002-a40-start-stage.patch", "0083-a40-start-stage.patch"),
+              ("kernel/0001-a40-port.patch", "0084-a40-port.patch"),
           )
           for source_name, target_name in local:
               shutil.copy2(source_name, target / target_name)
@@ -122,6 +123,7 @@ jobs:
           bash build.sh 2>&1 | tee ../xnu-build.log
 
       - name: Verify pinned target and inspect kernel with llvm-objdump
+        id: verify
         run: |
           set -euo pipefail
           test "$(git -C dxb/xnu describe --tags --exact-match)" = "$XNU_VERSION"
@@ -151,6 +153,14 @@ jobs:
           print(f"llvm-objdump checked {decoded} instruction lines; no LSE atomics found")
           PY
 
+      - name: Upload unverified kernel
+        if: always() && steps.verify.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: a30s-kernel-unverified-${{ github.sha }}
+          path: dxb/fakeroot/System/Library/Kernels/kernel.development.sweet
+          if-no-files-found: error
+
       - name: Build A40 first-boot fixer from source
         run: |
           set -euo pipefail
@@ -177,7 +187,7 @@ jobs:
           arch_config=${ARCH_CONFIG}
           machine_config=${MACHINE_CONFIG}
           applied_ios_sweet_patches=0001-0081
-          applied_local_patches=0000-xcode-iig-kernelContent,0001-a40-port
+          applied_local_patches=0000-xcode-iig-kernelContent,0002-a40-start-stage,0001-a40-port
           compiler_target=cortex-a73+crypto
           EOF
 

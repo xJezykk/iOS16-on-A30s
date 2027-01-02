@@ -14,6 +14,10 @@ branch and let its path-filtered workflow run). Its artifact
 pinned ios-sweet `0001`–`0081` patch series, applies the local Xcode and A40
 port patches afterward, targets Cortex-A73 without LSE, and scans the built
 kernel with `llvm-objdump`. Do not substitute an A40 boot image.
+The early-screen assembly change is applied separately before the remaining
+port patch so a hunk-offset mismatch cannot silently skip the entire port.
+If target or instruction verification fails, CI uploads the kernel as
+`a30s-kernel-unverified-<commit>` for diagnosis; it is not boot-ready.
 
 ## Extract the D22AP tree in WSL
 
