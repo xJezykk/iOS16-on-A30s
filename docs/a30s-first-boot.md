@@ -1,9 +1,9 @@
 # A30s first-boot build
 
-This is a bring-up recipe, not a report of a successful boot. No A30s boot
-images or hashes are checked in. The CI workflow builds the pinned kernel and
-packages the checked-in static fixer; the Android boot images still need your
-D22AP ADT and local boot backup.
+This is a bring-up recipe and status note, not a report of a successful normal
+boot. CI built the pinned kernel and packaged the checked-in static fixer. The
+fixer boot was flashed and started, but its screen output and completion have
+not yet been verified.
 
 ## Kernel and fixer CI
 
@@ -24,6 +24,12 @@ CI does not build the fixer: it packages the repository's static
 `fixer/launchd.a40fix` and checks that it has `LC_UNIXTHREAD`, with no
 `LC_MAIN` or `LC_LOAD_DYLINKER`. This keeps fixer compilation or validation
 from preventing the already-verified kernel upload.
+The successful CI run is
+[53246419570](https://github.com/xJezykk/iOS16-on-A30s/actions/runs/53246419570).
+Its kernel SHA-256 is
+`4755a8be8efa1d19782acc24c433fd4da70632671a3217044a53775fc14ea961`; the
+static fixer SHA-256 is
+`031d18c9942f2ce91c32ddce747f4f9cc4c63d3161e565c462bf54caecd9433d`.
 
 ## Extract the D22AP tree in WSL
 
@@ -76,17 +82,19 @@ the owner (`/a30sfix.manifest` and `launchd.a30sfix`) do not satisfy the A40
 fixer's path contract. The fixer applies ownership/modes and halts; the normal
 boot omits `launchdsuffix=a40fix`.
 
-The current WSL setup has no `hfsplus` kernel module and its `hpmount` rejects
-the supplied HFSX image. HFSExplorer supports reading HFSX but is read-only.
-A possible no-Mac route is a local, disposable-copy editing helper built on
-the pure-Go [go-filesystems/hfsplus](https://github.com/go-filesystems/hfsplus)
-driver, whose upstream documentation claims HFSX and journaled-volume write
-support. The helper would copy the image first, then rename
-`/a30sfix.manifest` to `/a40fix.manifest` and install the CI binary at
-`/usr/appleinternal/sbin/launchd.a40fix` with execute permissions. It has not
-been tested against this specific root image, so no fixer root copy was
-created. Keep `root.img` untouched; verify the edited copy, both paths, and
-the binary hash before using it.
+The supplied HFSX image was prepared on a separate copy with the
+pure-Go [go-filesystems/hfsplus](https://github.com/go-filesystems/hfsplus)
+driver. The copy has `/a40fix.manifest` (with the fixer path updated) and
+`/usr/appleinternal/sbin/launchd.a40fix` mode 0755; the installed binary
+matches the CI fixer hash above. The prepared image SHA-256 is
+`C04A6C957667E9C697DA4535A57FD405FDCE8D5F7B3BB807BAB6DDD9B6CF2B31`.
+The original `root.img` remains unchanged.
+
+The visible dyld-cache entries that 7-Zip reported as zero-length are HFS+
+hard-link aliases: `tools/mkroot.py` deliberately creates those links. Large
+backing files exist under `[HFS+ Private Data]/iNode*`, so the alias sizes
+alone do not show that the shared cache is missing. The first-boot panic's
+cause is not yet confirmed.
 
 ## Device and screen checks
 
@@ -97,43 +105,40 @@ with:
 adb shell readlink -f /dev/block/by-name/userdata
 ```
 
-`tools/flash-userdata.sh` now performs that lookup itself. It was not run; no
-userdata or recovery partition has been written. The boot image commands are
-also not run. Only use them after checking the generated hashes and confirming
-the resolved partition/device:
+`tools/flash-userdata.sh` performs that lookup. The supplied raw HFSX image has
+its volume header at byte zero, so it was written to the resolved userdata
+partition with offset `0` (not the script's default offset of 1 MiB). All 64
+chunks were read back and SHA-1 verified on the device. The resolved userdata
+was `/dev/block/mmcblk0p32`; the boot partition was `/dev/block/mmcblk0p15`.
+The generated fixer and normal boot images are
+`loader/out/boot-ios16-a30s-fixer.img` (SHA-256
+`B6B2C3861880F87F1DEFF9A31AFF0B620D9CF66CAAA9FC45B45C955564DC64E2`) and
+`loader/out/boot-ios16-a30s-normal.img` (SHA-256
+`CDB214C762BBCAC8C704E23B935C2F439CB6D46B96F9E3524A42F2FC342C309B`).
+The fixer boot image was written to boot and its image-length prefix read back
+with a matching SHA-256. The remaining boot-partition bytes match the saved
+pre-flash backup. Recovery was not written.
+
+The normal boot image is built but has not been flashed. After the fixer has
+halted, return the phone to recovery and install the normal image:
 
 ```bash
-adb push loader/out/boot-ios16-a30s-fixer.img /tmp/boot.img
-adb shell dd if=/tmp/boot.img of=/dev/block/by-name/boot
-# First reboot: the A40 fixer should print its apply/done/halt messages.
-# Return to recovery, install the normal boot image, then reboot again.
 adb push loader/out/boot-ios16-a30s-normal.img /tmp/boot.img
-adb shell dd if=/tmp/boot.img of=/dev/block/by-name/boot
+adb shell 'dd if=/tmp/boot.img of=/dev/block/by-name/boot bs=1048576 && sync'
+adb reboot
 ```
 
 Before XNU starts, the loader should show `A30S IOS16 LOADER` and an A73
-activity band in the lower part of the 720x1560 panel. The fixer boot should
-then report that it applied `/a40fix.manifest` and halted. On the normal boot,
-the kernel should draw its early white band and Apple boot UI; SpringBoard and
-touch are not yet verified on the A30s.
+activity band in the lower part of the 720x1560 panel. The fixer should report
+`A40 FIX: done, ... entries, ... errors` and halt. After flashing the normal
+image, the kernel should draw its early white band and Apple boot UI;
+SpringBoard and touch are not yet verified on the A30s.
 
 ## Remaining work
 
-- The kernel target and LSE verification passed in
-  [run 53241223037](https://github.com/xJezykk/iOS16-on-A30s/actions/runs/53241223037),
-  but its iOS fixer link was not the static `LC_UNIXTHREAD` executable needed
-  here. CI now packages and checks the repository binary, and uploads a
-  verified kernel before fixer steps. The first run with this change is
-  [in progress](https://github.com/xJezykk/iOS16-on-A30s/actions/runs/53246419570);
-  retrieve its verified kernel artifact when ready.
-- Extract `d22ap.adt` from the local IPSW, download the CI artifacts, build both
-  boot images with the supplied boot backup, and record their SHA-256 hashes.
-- Prepare and verify a disposable HFSX root-image copy for the A40 fixer. The
-  proposed HFSX writer has not been validated against the supplied image; keep
-  the original `root.img` and device userdata unchanged.
-- Connect the A30s and verify
-  `adb shell readlink -f /dev/block/by-name/userdata`; do not assume a
-  partition number.
-- Check the DECON software-trigger value and first-boot screen on the device.
-  No boot, userdata, or recovery write has been performed. Only write the boot
-  partition after reviewing the generated images and hashes.
+- Verify on-screen that the fixer completed and halted; ADB no longer listed
+  the device after the reboot, so its output has not been observed remotely.
+- Return to recovery, flash the normal boot image, verify its read-back, and
+  check whether the kernel reaches the early white band and Apple boot UI.
+- Check the DECON software-trigger behavior, display, and touch on the A30s.
+  Do not write recovery.
