@@ -123,8 +123,9 @@ touch are not yet verified on the A30s.
   [run 53241223037](https://github.com/xJezykk/iOS16-on-A30s/actions/runs/53241223037),
   but its iOS fixer link was not the static `LC_UNIXTHREAD` executable needed
   here. CI now packages and checks the repository binary, and uploads a
-  verified kernel before fixer steps. Confirm the next run and retrieve the
-  appropriate kernel artifact.
+  verified kernel before fixer steps. The first run with this change is
+  [in progress](https://github.com/xJezykk/iOS16-on-A30s/actions/runs/53246419570);
+  retrieve its verified kernel artifact when ready.
 - Extract `d22ap.adt` from the local IPSW, download the CI artifacts, build both
   boot images with the supplied boot backup, and record their SHA-256 hashes.
 - Prepare and verify a disposable HFSX root-image copy for the A40 fixer. The
