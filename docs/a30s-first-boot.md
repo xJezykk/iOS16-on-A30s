@@ -2,8 +2,8 @@
 
 This is a bring-up recipe and status note, not a report of a successful normal
 boot. CI built the pinned kernel and packaged the checked-in static fixer. The
-fixer boot was flashed and started, but its screen output and completion have
-not yet been verified.
+fixer boot was flashed, but PID 1 panicked with SIGBUS before the fixer could
+halt. The normal boot image remains unflashed.
 
 ## Kernel and fixer CI
 
@@ -93,8 +93,13 @@ The original `root.img` remains unchanged.
 The visible dyld-cache entries that 7-Zip reported as zero-length are HFS+
 hard-link aliases: `tools/mkroot.py` deliberately creates those links. Large
 backing files exist under `[HFS+ Private Data]/iNode*`, so the alias sizes
-alone do not show that the shared cache is missing. The first-boot panic's
-cause is not yet confirmed.
+alone do not show that the shared cache is missing. The panic's
+`namespace 2 subcode 0xa` identifies `OS_REASON_SIGNAL`/SIGBUS for initproc.
+The `handshake structure not initialized` line is from XNU's hardware
+shared-memory coredump debugger path, not a launchd handshake. The exact fault
+is not yet known. A diagnostic kernel patch logs the initproc exception
+details and user backtrace on the next boot; flashing that image changes boot
+only, not userdata or recovery.
 
 ## Device and screen checks
 

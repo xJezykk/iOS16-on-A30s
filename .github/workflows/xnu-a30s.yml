@@ -79,10 +79,11 @@ jobs:
               ("kernel/0000-xcode-iig-kernelContent.patch", "0082-xcode16-iig-kernelContent.patch"),
               ("kernel/0002-a40-start-stage.patch", "0083-a40-start-stage.patch"),
               ("kernel/0001-a40-port.patch", "0084-a40-port.patch"),
+              ("kernel/0003-initproc-sigbus-diagnostics.patch", "0085-initproc-sigbus-diagnostics.patch"),
           )
           for source_name, target_name in local:
               shutil.copy2(source_name, target / target_name)
-          print("Prepared ios-sweet 0001-0081, then Xcode and A40 port patches.")
+          print("Prepared ios-sweet 0001-0081, then local Xcode, A40, and initproc diagnostic patches.")
           PY
 
           python3 - <<'PY'
@@ -194,7 +195,7 @@ jobs:
           arch_config=${ARCH_CONFIG}
           machine_config=${MACHINE_CONFIG}
           applied_ios_sweet_patches=0001-0081
-          applied_local_patches=0000-xcode-iig-kernelContent,0002-a40-start-stage,0001-a40-port
+          applied_local_patches=0000-xcode-iig-kernelContent,0002-a40-start-stage,0001-a40-port,0003-initproc-sigbus-diagnostics
           compiler_target=cortex-a73+crypto
           fixer_source=fixer/launchd.a40fix
           EOF
