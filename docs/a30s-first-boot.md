@@ -113,8 +113,10 @@ touch are not yet verified on the A30s.
 
 ## Remaining work
 
-- The workflow for commit `6b821a72c67208af4db4ee3966eaa8f308b9c8a1` is
-  pending: [A30s XNU kernel CI](https://github.com/xJezykk/iOS16-on-A30s/actions/runs/52902106753).
+- The earlier [verification failure](https://github.com/xJezykk/iOS16-on-A30s/actions/runs/52902769013)
+  happened before `llvm-objdump`, so it did not establish whether the kernel
+  contained LSE instructions. The fix is on `main`; its new CI run is pending:
+  [A30s XNU kernel CI](https://github.com/xJezykk/iOS16-on-A30s/actions/runs/53241223037).
   Check its result and download the artifacts when it completes.
 - Extract `d22ap.adt` from the local IPSW, download the CI artifacts, build both
   boot images with the supplied boot backup, and record their SHA-256 hashes.
