@@ -18,6 +18,8 @@ The early-screen assembly change is applied separately before the remaining
 port patch so a hunk-offset mismatch cannot silently skip the entire port.
 If target or instruction verification fails, CI uploads the kernel as
 `a30s-kernel-unverified-<commit>` for diagnosis; it is not boot-ready.
+The fixer uses the iOS executable's `main` entry point and is linked without a
+custom `-e` override.
 
 ## Extract the D22AP tree in WSL
 
@@ -113,11 +115,11 @@ touch are not yet verified on the A30s.
 
 ## Remaining work
 
-- The earlier [verification failure](https://github.com/xJezykk/iOS16-on-A30s/actions/runs/52902769013)
-  happened before `llvm-objdump`, so it did not establish whether the kernel
-  contained LSE instructions. The fix is on `main`; its new CI run is pending:
-  [A30s XNU kernel CI](https://github.com/xJezykk/iOS16-on-A30s/actions/runs/53241223037).
-  Check its result and download the artifacts when it completes.
+- In run [53241223037](https://github.com/xJezykk/iOS16-on-A30s/actions/runs/53241223037),
+  kernel target and LSE verification passed; the fixer link then failed because
+  iOS ignored the custom `-e start` and required `_main`. The fixer now defines
+  `main` and the workflow checks `_main`; confirm the next CI run completes and
+  download its artifacts.
 - Extract `d22ap.adt` from the local IPSW, download the CI artifacts, build both
   boot images with the supplied boot backup, and record their SHA-256 hashes.
 - Prepare and verify a disposable HFSX root-image copy for the A40 fixer. The

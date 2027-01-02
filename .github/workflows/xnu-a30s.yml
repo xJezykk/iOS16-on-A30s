@@ -167,10 +167,10 @@ jobs:
           mkdir -p out
           xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 \
             -ffreestanding -fno-builtin -fno-stack-protector -fno-common \
-            -nostdlib -Wl,-e,start -Wl,-no_pie \
+            -nostdlib \
             -o out/launchd.a40fix fixer/a40fix.c
           test -s out/launchd.a40fix
-          xcrun nm -nm out/launchd.a40fix | grep -E '[[:space:]]start$'
+          xcrun nm -nm out/launchd.a40fix | grep -E '[[:space:]]_main$'
 
       - name: Collect kernel and fixer artifacts
         run: |
